@@ -2,11 +2,33 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: wiremit_user
-      POSTGRES_PASSWORD: wiremit_password
-      POSTGRES_DB: wiremit_db
+      POSTGRES_USER: ${POSTGRES_USER:-wiremit_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wiremit_password}
+      POSTGRES_DB: ${POSTGRES_DB:-wiremit_db}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
-      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+      # Files in this folder run once, in name order, when the database is first created
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 forces a network check, which only passes once the real
+      # server is up (after the init scripts have finished)
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-wiremit_user}:${POSTGRES_PASSWORD:-wiremit_password}@db:5432/${POSTGRES_DB:-wiremit_db}
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+volumes:
+  db_data:
